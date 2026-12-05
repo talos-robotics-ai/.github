@@ -1,0 +1,70 @@
+% Runtime architecture: orchestrator / planning / control timescales (graph_wam figstyle).
+\begin{tikzpicture}[fig]
+  %% ---------- timescale bands ----------
+  \begin{scope}[on background layer]
+    \fill[cTaskF!55, rounded corners=6pt] (0.2,4.95) rectangle (14.4,6.35);
+    \fill[cWamF!55,  rounded corners=6pt] (0.2,1.45) rectangle (14.4,4.6);
+    \fill[cCtlF!55,  rounded corners=6pt] (0.2,-0.85) rectangle (14.4,1.1);
+  \end{scope}
+  \node[ttl, text=cTask, rotate=90] at (0.5,5.65) {TASK};
+  \node[ttl, text=cWam,  rotate=90] at (0.5,3.02) {PLANNING};
+  \node[ttl, text=cCtl,  rotate=90] at (0.5,0.12) {CONTROL};
+
+  %% ---------- task level ----------
+  \node[blk=cTask, minimum width=2.7cm, minimum height=1.0cm] (orch) at (2.6,5.65)
+    {\faBrain\ \,Skill orchestrator\sub{sequences skills, grades runs}};
+  \node[panel, minimum width=2.4cm, minimum height=1.05cm] (graph) at (5.9,5.65) {};
+  \node[ttl] at (5.9,5.92) {Skill chain};
+  \skillchain{5.15}{5.45}{0.5}
+  \node[data] (tags) at (9.0,5.65) {outcome tags $r^{\mathrm{orch}}$, conf.\ $c$\\$\rightarrow$ slow $R_\phi, V_\xi$ update};
+  \draw[arr] (orch) -- (graph);
+
+  %% ---------- planning level ----------
+  \node[data] (obs) at (1.75,3.0) {\faCamera\ \,$o_t$\\RGB-D, proprio,\\wrenches};
+  \node[blk=cWam, minimum width=2.5cm] (base) at (4.9,3.9)
+    {Base policy $\pi_{\mathrm{base}}$\sub{BC / WAM / VLA}};
+  \badge{base}{\frz}
+  \node[enc=cEnc] (enc) at (4.4,2.25) {$\mathrm{Enc}_\theta$};
+  \badge{enc}{\frz}
+  \tokens{z}{5.75,2.25}{3}{cEnc}
+  \node[lbl, anchor=north] at (z.south) {$z_t$};
+  \node[blk=cWam, minimum width=2.4cm, minimum height=1.15cm] (wm) at (8.1,2.25)
+    {Latent world model\sub{$f_\psi$ dynamics, $R_\phi$, $V_\xi$}};
+  \badge{wm}{\trn}
+  \node[blk=cTask, minimum width=2.8cm, minimum height=2.3cm] (mppi) at (12.6,2.95)
+    {Policy-guided MPPI\sub{$N$ samples $\times$ $H$ steps}\sub{softmax-weight by $J^{(i)}$}};
+
+  \draw[arr] (obs.east) -- ++(.35,0) |- (base.west);
+  \draw[arr] (obs.east) -- ++(.35,0) |- (enc.west);
+  \draw[arr] (enc) -- (z);
+  \draw[arr] (z) -- (wm);
+  \draw[arr] (base.east) -- node[lbl, above, pos=.72] {prior chunk $\hat{\mathbf a}_\pi$} (base.east -| mppi.west);
+  \draw[arr] (mppi.west |- 0,2.55) -- node[lbl, above] {$\mathbf a^{(i)}$} (wm.east |- 0,2.55);
+  \draw[arr] (wm.east |- 0,1.95) -- node[lbl, below] {$J^{(i)}$} (mppi.west |- 0,1.95);
+
+  %% ---------- task <-> planning ----------
+  \node[dot] (kd) at (5.9,4.8) {};
+  \draw[line width=.7pt, draw=black!75] (graph.south) -- (kd);
+  \draw[arr] (kd) -| node[lbl, pos=.25, above] {skill $k_t$} (base.north);
+  \draw[arr] (kd) -| node[lbl, pos=.4, above] {$k_t$} (mppi.north);
+  \draw[darr] (tags.south) -- (tags.south |- wm.north);
+
+  %% ---------- control level ----------
+  \node[blk=cCtl, minimum width=2.4cm] (safe) at (12.6,0.12)
+    {Safety filter\sub{limits, slew, fallback}};
+  \node[blk=cCtl, minimum width=2.6cm] (wbc) at (8.9,0.12)
+    {RL-WBC + CHORD\sub{balance \& contact wrench}};
+  \node[blk=cPanel, minimum width=2.2cm] (robot) at (3.85,0.12)
+    {\faRobot\ \,Humanoid\sub{(arm: 2nd platform)}};
+
+  \draw[arr] (mppi) -- node[lbl, right] {$a^*_t$, 10--30 Hz} (safe);
+  \draw[arr] (safe) -- (wbc);
+  \draw[arr] (wbc) -- node[lbl, below] {50--500 Hz} (robot);
+  \draw[arr] (robot.west) -| (obs.south);
+  \draw[darr] ([xshift=.9cm]robot.north) |- node[lbl, pos=.72, below] {replay $(z_t, a_t, z_{t+1})$} ([xshift=-.4cm]wm.south |- 0,1.25) -- ([xshift=-.4cm]wm.south);
+
+  %% ---------- legend ----------
+  \node[lbl, anchor=west] at (0.3,-1.15)
+    {\frz\ frozen at deployment\quad\ \trn\ adapted online ($f_\psi$ every few s; $R_\phi, V_\xi$ only slowly, from tags)\quad\
+     \tikz[baseline=-.6ex]{\draw[darr] (0,0) -- (.5,0);}\ learning signal};
+\end{tikzpicture}

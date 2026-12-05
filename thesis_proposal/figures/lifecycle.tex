@@ -1,0 +1,30 @@
+% Three-stage training / adaptation lifecycle (graph_wam figstyle).
+% Each stage shows its data and which world-model modules it trains or freezes.
+\newcommand{\chip}[4]{\node[blk=#2, minimum width=1.02cm, minimum height=.62cm, inner sep=1.5pt,
+  font=\scriptsize] (#1) at (#3) {#4};}
+\begin{tikzpicture}[fig]
+  \foreach \cx/\col/\name/\title/\da/\db in {
+      2.55/cEnc/s1/Stage 1: sim pretraining/{\faCube\ \,Isaac Lab multi-skill rollouts\\expert + suboptimal checkpoints}/{\faRandom\ \,OU action bursts + recovery,\\domain randomisation},
+      7.95/cTask/s2/Stage 2: multi-source alignment/{\faDatabase\ \,open-source logs\\(OXE, DROID, humanoid teleop)}/{\faBrain\ \,orchestrator-graded runs\\(fails, stalls, slow successes)},
+      13.35/cCtl/s3/Stage 3: deployment/{\faRobot\ \,15--30 min on the target\\(OOD sim or real robot)}/{\faSync\ \,replay buffer $\mathcal{D}_{\mathrm{real}}$,\\no reward labels needed}}{
+    \node[grp=\col, minimum width=5.0cm, minimum height=4.05cm] (\name) at (\cx,1.55) {};
+    \node[ttl, text=\col] at (\cx,3.3) {\title};
+    \node[tile, minimum width=4.4cm] (\name a) at (\cx,2.55) {\da};
+    \node[tile, minimum width=4.4cm] (\name b) at (\cx,1.55) {\db};
+  }
+  % module chips per stage: Enc, f, R, V
+  \foreach \cx/\name/\ma/\mb/\mc/\md in {2.55/s1/\trn/\trn/\trn/\trn, 7.95/s2/\frz/\trn/\trn/\trn, 13.35/s3/\frz/\trn/\frz/\frz}{
+    \chip{\name e}{cEnc}{\cx-1.71,0.3}{$\mathrm{Enc}_\theta$ \ma}
+    \chip{\name f}{cWam}{\cx-0.57,0.3}{$f_\psi$ \mb}
+    \chip{\name r}{cWam}{\cx+0.57,0.3}{$R_\phi$ \mc}
+    \chip{\name v}{cWam}{\cx+1.71,0.3}{$V_\xi$ \md}
+    \draw[arr] (\name b.south) -- ++(0,-.38);
+  }
+  \node[lbl] at (13.35,-0.25) {$R_\phi, V_\xi$: optional slow update};
+  \node[lbl] at (7.95,-0.25) {two-hot symlog rewards; $c\ge0.7$ gate};
+  \node[lbl] at (2.55,-0.25) {consistency + reward + value loss};
+  \draw[arr] (s1.east) -- (s2.west);
+  \draw[arr] (s2.east) -- (s3.west);
+  \node[lbl, anchor=west] at (0.05,-0.75)
+    {\trn\ trained in this stage\quad\ \frz\ frozen\quad\ the base policy $\pi_{\mathrm{base}}$ is never touched};
+\end{tikzpicture}

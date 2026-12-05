@@ -1,0 +1,60 @@
+% Shared style for the block-scheme figures (TikZ, compiled with the document).
+% Requires: tikz (arrows.meta, calc, fit, shapes.geometric, backgrounds), fontawesome5.
+
+% Palette: one border colour + one light fill ("<name>F") per module family.
+\definecolor{cTask}{RGB}{204,121,38}    \definecolor{cTaskF}{RGB}{253,238,220}   % orchestration / task
+\definecolor{cEnc}{RGB}{52,134,84}      \definecolor{cEncF}{RGB}{224,243,229}    % encoders / TRI
+\definecolor{cWam}{RGB}{48,100,172}     \definecolor{cWamF}{RGB}{224,235,250}    % WAM modules
+\definecolor{cCtl}{RGB}{180,68,68}      \definecolor{cCtlF}{RGB}{251,229,229}    % control / robot
+\definecolor{cPanel}{RGB}{132,122,190}  \definecolor{cPanelF}{RGB}{239,236,251}  % data / scene panels
+\definecolor{cData}{RGB}{118,118,118}   \definecolor{cDataF}{RGB}{245,245,245}   % plain inputs
+\definecolor{cLoss}{RGB}{125,125,125}
+
+\tikzset{
+  fig/.style={font=\footnotesize, line cap=round, >={Stealth[length=5pt,width=4.2pt]}},
+  blk/.style={draw=#1, fill=#1F, rounded corners=3pt, line width=.7pt, align=center,
+              minimum height=.95cm, inner sep=4pt},
+  enc/.style={trapezium, trapezium angle=72, shape border rotate=270, draw=#1, fill=#1F,
+              line width=.7pt, align=center, inner sep=2pt, minimum width=1.25cm, minimum height=.9cm},
+  panel/.style={draw=cPanel, fill=cPanelF, rounded corners=5pt, line width=.6pt},
+  grp/.style={draw=#1, dashed, rounded corners=5pt, line width=.6pt},
+  data/.style={draw=cData, fill=cDataF, rounded corners=2pt, line width=.5pt, align=center,
+               inner sep=3pt, font=\scriptsize},
+  tile/.style={draw=cPanel, fill=white, rounded corners=2pt, line width=.5pt, align=center,
+               inner sep=3pt, minimum width=1.35cm, minimum height=.62cm, font=\scriptsize},
+  arr/.style={->, line width=.7pt, draw=black!75, rounded corners=3pt},
+  darr/.style={->, dashed, line width=.6pt, draw=cLoss, rounded corners=3pt},
+  loss/.style={draw=cLoss, dashed, rounded corners=6pt, fill=white, inner sep=2.5pt,
+               font=\scriptsize, text=black!85, line width=.5pt},
+  lbl/.style={font=\scriptsize, text=black!72, inner sep=1.5pt, align=center},
+  ttl/.style={font=\scriptsize\bfseries, inner sep=2pt},
+  stepbadge/.style={rounded corners=3.2pt, fill=navy, text=white, font=\tiny\bfseries,
+               inner xsep=2.2pt, inner ysep=1.6pt, minimum width=.32cm},
+  dot/.style={circle, fill=black!75, inner sep=1pt},
+}
+
+% Second (smaller, grey) line inside a block.
+\newcommand{\sub}[1]{\\[-1pt]{\scriptsize\color{black!62}#1}}
+
+% Frozen / trained markers and the badge that pins one to a node corner.
+\newcommand{\frz}{{\color[RGB]{36,132,206}\faSnowflake}}
+\newcommand{\trn}{{\color[RGB]{226,96,18}\faFire}}
+\newcommand{\badge}[2]{\node[circle, fill=white, draw=black!30, line width=.3pt, inner sep=.9pt,
+  font=\scriptsize] at (#1.north east) {#2};}
+
+% Vertical token stack: \tokens[opts]{name}{x,y}{n}{colour}
+\newcommand{\tokens}[5][]{%
+  \node[draw=#5, fill=#5F, line width=.5pt, minimum width=.32cm, minimum height=#4*.32cm,
+        inner sep=0pt, #1] (#2) at (#3) {};
+  \ifnum#4>1
+    \foreach \i in {2,...,#4}{\draw[#5, line width=.5pt]
+      ([yshift={-(\i-1)*.32cm}]#2.north west) -- ([yshift={-(\i-1)*.32cm}]#2.north east);}
+  \fi}
+
+% Four-node skill chain with one active node: \skillchain{x0}{y}{dx}
+\newcommand{\skillchain}[3]{%
+  \foreach \i/\f in {0/white,1/cTask,2/white,3/white}{
+    \node[circle, draw=cTask, fill=\f, line width=.6pt, minimum size=.3cm, inner sep=0pt]
+      (sk\i) at ({#1+\i*#3},#2) {};}
+  \foreach \i/\j in {0/1,1/2,2/3}{\draw[->, line width=.5pt, draw=black!70,
+      >={Stealth[length=3pt,width=3pt]}] (sk\i) -- (sk\j);}}

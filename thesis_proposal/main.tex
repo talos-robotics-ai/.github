@@ -1,0 +1,105 @@
+%% Short (2-page) MSc thesis proposal. Figures use the graph_wam figstyle.
+%% Compile: pdflatex main && pdflatex main
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,top=16mm,bottom=16mm,left=17mm,right=17mm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx,float,booktabs,tabularx,enumitem,xcolor,tikz,caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+\usepackage{fontawesome5}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\definecolor{navy}{RGB}{31,78,121}
+\hypersetup{colorlinks=true,linkcolor=navy,citecolor=navy,urlcolor=navy}
+\setlist[itemize]{leftmargin=1.3em,itemsep=0pt,topsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.5em,itemsep=0pt,topsep=2pt,parsep=0pt}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\parskip}{2pt}
+\setlength{\textfloatsep}{8pt}
+\setlength{\floatsep}{6pt}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection}{.6em}{}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\pagestyle{plain}
+\input{figures/figstyle}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries\color{navy} Steering Frozen Robot Policies with a Latent World Model and MPPI}\\[3pt]
+  {\small MSc Thesis Proposal (short version) $\cdot$ Lorenzo Ortolani $\cdot$ Robotics \& Automation Engineering $\cdot$ A.Y.~2026/27}\\[1pt]
+  {\small\color{black!65} Supervisor: Prof.~[name] $\cdot$ Co-supervisor: Dr.~[name] $\cdot$ Primary platform: humanoid (WBC + CHORD), secondary: robot arm}
+\end{center}
+\vspace{-4pt}
+
+\section{The problem in one paragraph}
+Generalist policies (behaviour cloning, VLAs, world-action models) look great in-distribution, but in a real warehouse small changes break them: a box that is a bit bigger or heavier, new lighting, or a start pose they never saw. The robot stalls, drifts, or just does the job slowly. Retraining for every case is expensive, online RL on hardware is unstable, and hand-writing a reward per skill doesn't scale once an orchestrator chains dozens of skills. And even when the policy \emph{does} succeed, it's often hesitant and imprecise; ``success'' hides a lot of room for improvement.
+
+\section{The idea}
+Leave the base policy alone and put a small planner on top. We learn a compact latent world model (encoder $\mathrm{Enc}_\theta$, dynamics $f_\psi$, reward $R_\phi$, value $V_\xi$), pretrained in simulation as in~\cite{levy2026distillation}. At every control step, MPPI~\cite{williams2017mppi} samples a few hundred action sequences \emph{around} what the base policy proposes, imagines where each one goes in latent space, scores them, and executes the weighted best. When the dynamics turn out different on the real robot, we only adapt $f_\psi$, online, with plain supervised learning on what just happened (\cref{fig:arch}).
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{\input{figures/architecture}}
+\caption{Runtime stack, by timescale. The orchestrator picks the skill $k_t$ and later grades the run. The frozen base policy proposes an action chunk, MPPI perturbs it and scores the candidates inside the latent world model, and the safety filter passes the first action to the whole-body / CHORD trackers. Logged transitions keep adapting $f_\psi$.}\label{fig:arch}
+\end{figure}
+
+\noindent Concretely, for candidate sequence $\mathbf a^{(i)}$ starting from $z_t=\mathrm{Enc}_\theta(o_t)$ we compute
+\begin{equation}
+J^{(i)}=\sum_{h=0}^{H-1}\gamma^h R_\phi(\hat z_{t+h},a^{(i)}_{t+h},k_t)+\gamma^H V_\xi(\hat z_{t+H},k_t)-\alpha\,\|\Delta\mathbf a^{(i)}\|^2,
+\qquad
+a^*_t=\sum_i \frac{e^{(J^{(i)}-J_{\max})/\lambda}}{\sum_j e^{(J^{(j)}-J_{\max})/\lambda}}\,a^{(i)}_t .
+\end{equation}
+This is the closed-form solution of ``maximise return, but stay KL-close to $\pi_{\mathrm{base}}$'', with $\lambda$ setting how much we trust the prior. Samples come from a mix of the policy's chunk and the previous plan shifted by one step. A nice side effect: because of the discount $\gamma<1$, a trajectory that gets to the goal sooner or cleaner scores higher, so the planner also speeds up and sharpens runs that would have succeeded anyway. Online adaptation minimises a multi-step latent prediction error with an anchor to the pretrained weights, $\mathcal L_{\text{adapt}}=\sum_h\rho^h\|\hat z_{t+h+1}-z_{t+h+1}\|^2+\mu\|\psi-\psi_0\|^2$, which needs no reward labels at all.
+
+\section{What's new compared to~\cite{levy2026distillation}}
+\begin{itemize}
+\item \textbf{Any base policy:} a thin adapter turns BC/diffusion (sample a few times $\to$ mean and covariance), VLAs (slow, async chunks that MPPI interpolates at 15--30\,Hz) and WAMs into the same sampling prior.
+\item \textbf{Rewards without reward engineering:} the orchestrator already knows when a skill fails, stalls or finishes, and how long it took. We turn that into labels ($\pm1$ outcome, plus a bonus for beating the nominal time and a jerk penalty) and use them, together with open-source data, to calibrate $R_\phi$ and $V_\xi$.
+\item \textbf{Humanoid first:} MPPI plans in the reference space of an RL whole-body controller (wrist poses, gaze, base velocity) and of NVIDIA CHORD contact wrenches~\cite{nvidia2026chord}; the same trunk is then reused on a fixed-base arm by swapping only the action head.
+\end{itemize}
+
+\section{Training and data}
+Training happens in three stages (\cref{fig:life}). The key trick in Stage~1 is to collect \emph{bad} data too: mid-training checkpoints and correlated noise bursts (0.4--1.2\,s) followed by expert recovery, so the model knows what happens when things go wrong. Planned volume: $\sim$10k humanoid + 2.5k arm sim episodes, $\sim$15k open-source episodes, and a few hundred orchestrator-graded deployment runs. Orchestrator labels with confidence $c<0.7$ are only used for dynamics, and real data is capped at 10--20\% of the reward/value batches so noisy labels can't wreck the pretrained value landscape.
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{\input{figures/lifecycle}}
+\caption{Three-stage lifecycle: what data each stage uses and which world-model modules it trains (\trn) or keeps frozen (\frz).}\label{fig:life}
+\end{figure}
+
+\section{Research questions and how we'll check them}
+\textbf{RQ1} Does one world model + MPPI rescue \emph{different} frozen policies (BC, VLA, WAM) under OOD geometry and start states?
+\textbf{RQ2} Can orchestrator grades replace hand-shaped rewards for $R_\phi,V_\xi$?
+\textbf{RQ3} How much faster / more precise do already-successful runs get?
+\textbf{RQ4} Does the shared trunk transfer humanoid $\to$ arm by swapping the action interface?
+
+\noindent\textbf{Setup.} Tier~1: Isaac Lab $\to$ MuJoCo sim-to-sim on four humanoid skills (variable box pick-and-carry, shelf placing under visual shift, stuck-state recovery, bimanual handover with CHORD). Tier~2: two arm tasks (OOD pick-and-place, insertion). Tier~3: real hardware if available. 50 trials $\times$ 3 seeds per condition; ablations on prior guidance, online adaptation, reward source, terminal value, ensemble penalty and shared trunk.
+
+\noindent\textbf{We call it a win if:} OOD success goes up by $\geq$20\,pp for at least two policy families; successful runs get $\geq$10\% faster or $\geq$15\% more precise with no extra safety interventions; adaptation converges within 30\,min; and p95 planning latency stays under 50\,ms (budget: $\sim$30\,ms on an RTX 4090 for $N{=}512$, $H{=}12$).
+
+\section{Plan (26 weeks) and main risks}
+\begin{tabularx}{\textwidth}{@{}l >{\hsize=1.15\hsize}X >{\hsize=.85\hsize}X@{}}
+\toprule
+\textbf{Weeks} & \textbf{Work package} & \textbf{Done when\ldots} \\
+\midrule
+1--5 & Sim scenes, frozen base policies, ID/OOD splits & \textbf{M1}: base-policy failure benchmark reproducible \\
+4--11 & World model + compiled GPU MPPI + policy adapter & \textbf{M2}: $<$35\,ms steering prototype on an arm task \\
+8--15 & Humanoid WBC + CHORD, 10k-episode sim dataset & 12-step latent rollouts accurate in Isaac Lab \\
+11--18 & Orchestrator grading, open data, async $f_\psi$ updates & \textbf{M3}: closed-loop data flywheel running \\
+15--21 & Benchmarks (Tiers 1--3) and ablations & \textbf{M4}: all tables, plots and failure videos \\
+19--26 & Writing, paper draft (CoRL / ICRA), defence & thesis + public code \\
+\bottomrule
+\end{tabularx}
+
+\vspace{3pt}\noindent\textbf{Risks.} \emph{Latency over budget} $\to$ fewer samples, or drop to 10--12\,Hz with spline interpolation to the WBC. \emph{Noisy orchestrator labels} $\to$ freeze $R_\phi,V_\xi$ to the sim heads and use real data only for dynamics. \emph{Humanoid wobbles under steering} $\to$ tighter safe set around $\pi_{\mathrm{base}}$ and larger $\lambda$. \emph{Little humanoid hardware time} $\to$ sim-to-sim is the main evaluation; hardware transfer is shown on the arm.
+
+\vspace{2pt}
+{\footnotesize\begingroup\renewcommand{\section}[2]{}%
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+\bibitem{levy2026distillation} Levy et al., \emph{Pretraining latent world models in simulation for rapid real-world adaptation}, 2026.
+\bibitem{williams2017mppi} G.~Williams et al., \emph{Information theoretic MPC for model-based reinforcement learning}, ICRA 2017.
+\bibitem{nvidia2026chord} NVIDIA, \emph{CHORD: object-centric contact-wrench tracking for dexterous manipulation}, 2026.
+\end{thebibliography}\endgroup}
+\end{document}
